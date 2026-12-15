@@ -247,6 +247,9 @@ The interactive end-to-end tests drive the real menu inside tmux and are skipped
 - **Releases** (`.github/workflows/release.yml`) run when a `v*` tag is pushed. The full CI suite runs first. Then
   GoReleaser publishes the archives, checksums and SBOMs, the archives get a build provenance attestation, and a
   multi-arch (amd64/arm64) `ghcr.io/osean-man/pinner-server` image is pushed with its own SBOM and attestation.
+- **Vulncheck** (`.github/workflows/vulncheck.yml`) runs govulncheck on `master` every Monday and opens (or comments
+  on) an issue labeled `vulncheck` when it finds something. New Go advisories are usually fixed by bumping
+  `toolchain` in `go.mod`, which Dependabot doesn't do.
 - **Pinning:** every GitHub Action is pinned to a full commit SHA, Docker base images are pinned by digest, the Go
   toolchain is pinned in `go.mod`, and GoReleaser and govulncheck run at fixed versions. Dependabot opens weekly
   grouped PRs to update the actions, Go modules and images.

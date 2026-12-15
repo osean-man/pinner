@@ -1,0 +1,65 @@
+name: Vulncheck
+
+# govulncheck on master every week, so a new Go advisory (usually in the standard library, which
+# Dependabot doesn't bump via the go.mod toolchain line) shows up as an issue instead of as a
+# failing lint job on the next unrelated PR. The fix is normally bumping `toolchain` in go.mod.
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vulncheck
+  cancel-in-progress: false
+
+# Every action is pinned to a full commit SHA (tags can be moved). Dependabot keeps them current.
+jobs:
+  govulncheck:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write # open or comment on the tracking issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: govulncheck
+        id: scan
+        run: |
+          set +e
+          go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./... > vulncheck.txt 2>&1
+          code=$?
+          cat vulncheck.txt
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Open or update the tracking issue
+        if: steps.scan.outputs.code != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "govulncheck found vulnerabilities on \`master\` ($RUN_URL)."
+            echo
+            echo "If they are in the standard library (\`Found in: net/http@go1.x.y\`), bump \`toolchain\` in"
+            echo "go.mod to the \`Fixed in\` version, and check that Dependabot has a matching \`golang\` image"
+            echo "bump for deploy/Dockerfile."
+            echo
+            echo '```'
+            grep -E 'Vulnerability #|More info|Found in|Fixed in' vulncheck.txt || head -c 60000 vulncheck.txt
+            echo '```'
+          } > body.md
+          gh label create vulncheck --color B60205 --description "Found by the weekly govulncheck run" --force
+          existing=$(gh issue list --label vulncheck --state open --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file body.md
+          else
+            gh issue create --title "govulncheck: vulnerabilities found on master" --label vulncheck --body-file body.md
+          fi
+          exit 1 # also mark the run failed
